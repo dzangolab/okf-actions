@@ -17,8 +17,12 @@ def doc(extra="", kind="Concept"):
     return f"---\n{extra}title: Doc\ntype: {kind}\n---\n\n# Doc\n"
 
 
-def okf(*paths):
-    return {"paths": list(paths), "spec": "okf", "version": "0.2"}
+def okf(*paths, version="0.2"):
+    return {"paths": list(paths), "spec": "okf", "version": version}
+
+
+def okf_0_3(*paths):
+    return okf(*paths, version="0.3")
 
 
 def ai_xf(*paths, **options):
@@ -109,7 +113,9 @@ class OkfValidateTest(unittest.TestCase):
 
     def test_unsupported_version_fails(self):
         out = self.run_action([{**okf("docs/**"), "version": "0.1"}], expect=1)
-        self.assertIn("okf 0.1 isn't supported; supported versions: 0.2", out)
+        self.assertIn("okf 0.1 isn't supported; supported versions: 0.2, 0.3", out)
+        out = self.run_action([ai_xf("specs/**", version="0.6")], expect=1)
+        self.assertIn("ai-xf 0.6 isn't supported; supported versions: 0.5, 0.6.2", out)
 
     def test_okf_version_defaults_to_0_2(self):
         self.write({"docs/a.md": doc()})
@@ -160,6 +166,90 @@ class OkfValidateTest(unittest.TestCase):
     def test_ai_xf_declared_version_mismatch_warns(self):
         self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.4\"\nname: specs\n", "specs/a.md": doc("id: a\n")})
         self.assertIn("declares AI-XF 0.4, but the rule validates against 0.5", self.run_action([ai_xf("specs/**")]))
+
+    def test_okf_0_3_conformant_document_passes(self):
+        self.write({"docs/a.md": doc("status: deprecated\nsuperseded_by: ../b.md\ntags: finance\ndescription:\n"
+                                     "generated: { by: reference_agent/gemini-2.5-pro, at: \"2026-06-20T14:00:00+02:00\" }\n"
+                                     "verified:\n  - { by: \"team:finance\", at: 2026-06-25 }\nstale_after: \"2026-12-31\"\n"
+                                     "sources:\n  - id: policy\n    resource: all queries in project X\n"
+                                     "    author: \"team:finance\"\n    last_modified: \"2026-04-02T00:00:00Z\"\n"
+                                     "usage_window: { from: \"2026-06-01T00:00:00Z\", to: \"2026-06-30T00:00:00Z\" }\n")})
+        self.assertIn("1 document(s) checked: 0 error(s), 0 warning(s)", self.run_action([okf_0_3("docs/**")]))
+
+    def test_okf_0_3_file_without_frontmatter_or_type_only_warns(self):
+        self.write({"docs/README.md": "# Read me\n", "docs/a.md": "---\ntitle: A\n---\n"})
+        out = self.run_action([okf_0_3("docs/**")])
+        self.assertIn("::warning file=docs/README.md::no YAML frontmatter, so it isn't a concept", out)
+        self.assertIn("::warning file=docs/a.md::no `type`, so it isn't a concept", out)
+        self.assertIn("0 error(s), 2 warning(s)", out)
+
+    def test_okf_0_3_unreadable_frontmatter_fails(self):
+        self.write({"docs/a.md": "---\ntype: [Concept\n---\n", "docs/b.md": "---\ntype: A\ntitle: B\ntype: C\n---\n",
+                    "docs/c.md": "---\n- type\n---\n"})
+        out = self.run_action([okf_0_3("docs/**")], expect=1)
+        self.assertIn("::error file=docs/a.md::the frontmatter isn't valid YAML", out)
+        self.assertIn("::error file=docs/b.md::the frontmatter repeats the key `type`, line 4", out)
+        self.assertIn("::error file=docs/c.md::the frontmatter must be a YAML mapping", out)
+
+    def test_okf_0_3_recommendations_only_warn(self):
+        self.write({"docs/a.md": doc("status: final\nsuperseded_by: b.md\ngenerated: { by: claude, at: 2026-06-20 14:00:00 }\n"
+                                     "verified:\n  - { by: \"human:carol\" }\nstale_after: soon\ntags: { a: b }\n"
+                                     "sources:\n  - { title: No resource }\n  - { resource: x, author: someone }\n"),
+                    "docs/c.md": doc("parameters:\n  - { name: year }\n", kind="Attested Computation")})
+        out = self.run_action([okf_0_3("docs/**")])
+        for message in ("`status: final` isn't one of deprecated, draft, stable",
+                        "`superseded_by` only has a meaning with `status: deprecated`",
+                        "`generated.by` `claude` isn't an actor",
+                        "`generated.at` `2026-06-20 14:00:00` isn't an RFC 3339 date-time with an offset",
+                        "`verified[0]` must have `by` and `at`",
+                        "`stale_after` `soon` isn't an RFC 3339 date-time",
+                        "`tags` must be a YAML list, or one tag",
+                        "`sources[0]` must have `resource`",
+                        "`sources[1].author` `someone` isn't an actor",
+                        "file=docs/c.md::an Attested Computation needs `runtime`",
+                        "file=docs/c.md::`parameters[0]` must have `name` and `type`"):
+            self.assertIn(message, out)
+        self.assertIn("0 error(s), 11 warning(s)", out)
+
+    def test_okf_0_3_index_frontmatter_is_bundle_metadata(self):
+        self.write({"docs/index.md": "---\nokf_version: \"0.3\"\ntitle: Docs\nlicense: CC-BY-4.0\n---\n\n# Docs\n",
+                    "docs/a/index.md": "---\ntitle: A\ndescription: A bundle in a bundle.\n---\n",
+                    "docs/b/index.md": "---\nokf_version: 0.3\n---\n", "docs/c/index.md": "---\nokf_version: \"0.2\"\n---\n",
+                    "docs/d/index.md": "---\ntitle: [D\n---\n"})
+        out = self.run_action([okf_0_3("docs/**")], expect=1)
+        self.assertNotIn("file=docs/index.md", out)
+        self.assertNotIn("file=docs/a/index.md", out)
+        self.assertIn("::warning file=docs/b/index.md::`okf_version: 0.3` must be a quoted string", out)
+        self.assertIn("::warning file=docs/c/index.md::declares OKF 0.2, but the rule validates against 0.3", out)
+        self.assertIn("::error file=docs/d/index.md::the frontmatter isn't valid YAML", out)
+
+    def test_okf_0_3_log(self):
+        self.write({"docs/log.md": "# Log\n\n## 2026-10-01\n\n## 2026-10-30\n\n## October\n",
+                    "docs/a/log.md": "---\ntitle: Log\n---\n\n## 2026-10-01\n"})
+        out = self.run_action([okf_0_3("docs/**")], expect=1)
+        self.assertIn("`## October`: date headings use `## YYYY-MM-DD` (OKF 0.3 §9)", out)
+        self.assertIn("newest first", out)
+        self.assertIn("::error file=docs/a/log.md::`log.md` has no frontmatter", out)
+
+    def test_ai_xf_0_6_2_bundle(self):
+        self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.6\"\nname: specs\n", "specs/a.md": doc("id: a\n"),
+                    "specs/b/c.md": doc("id: c\n"), "specs/README.md": "# Read me\n"})
+        out = self.run_action([ai_xf("specs/**", version="0.6.2")])
+        self.assertIn("specs: AI-XF 0.6.2 level 1 achieved, level 1 checked.", out)
+        self.assertIn("::warning file=specs/README.md::", out)
+        self.assertNotIn("declares AI-XF", out)
+
+    def test_ai_xf_0_6_2_errors_point_at_the_document(self):
+        self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.6.2\"\nname: specs\n",
+                    "specs/a.md": doc("id: a\n"), "specs/b/c.md": doc("id: a\n")})
+        out = self.run_action([ai_xf("specs/**", version="0.6.2")], expect=1)
+        self.assertRegex(out, r"::error file=specs/(a|b/c)\.md::.*`a`")
+        self.assertNotIn("declares AI-XF", out)
+
+    def test_ai_xf_0_6_2_declared_version_mismatch_warns(self):
+        self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.5\"\nname: specs\n", "specs/a.md": doc("id: a\n")})
+        self.assertIn("declares AI-XF 0.5, but the rule validates against 0.6.2",
+                      self.run_action([ai_xf("specs/**", version="0.6.2")]))
 
     def test_config_option_names_the_rules_file(self):
         self.write({"docs/a.md": doc(), "rules.yml": json.dumps({"rules": [okf("docs/**")]})})

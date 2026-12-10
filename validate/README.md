@@ -2,7 +2,7 @@
 
 [← okf-actions](../README.md)
 
-A GitHub Action that validates markdown documents that follow the [OKF specification](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) or the [AI-XF specification](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md) such as: specs and test plans, LLM wiki pages, READMEs, general documentation. Errors fail the run and are annotated on the files; warnings are only reported. It also runs as a [pre-commit hook](#pre-commit-hook).
+A GitHub Action that validates markdown documents that follow the [OKF specification](https://github.com/open-knowledge-format/open-knowledge-format) or the [AI-XF specification](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md) such as: specs and test plans, LLM wiki pages, READMEs, general documentation. Errors fail the run and are annotated on the files; warnings are only reported. It also runs as a [pre-commit hook](#pre-commit-hook).
 
 ## Usage
 
@@ -38,10 +38,10 @@ The rules file, `.github/okf-validate.yml` (or the path given in the action's `c
 rules:
   - paths: [specs/**]
     spec: ai-xf
-    version: "0.5"
+    version: "0.6.2"
   - paths: [knowledge/**, "**/README.md"]
     spec: okf
-    version: "0.2"
+    version: "0.3"
 ```
 
 The first rule whose `paths` match a markdown file applies; files no rule matches aren't validated.
@@ -51,13 +51,32 @@ The first rule whose `paths` match a markdown file applies; files no rule matche
 | `level` | `0` to `3` | `ai-xf` only: the [conformance level](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md#11-conformance-levels) to check. Defaults to the bundle manifest's `conformance`, else `1`. |
 | `paths` | Globs, `**` included | The documents the rule applies to. A glob starting with `!` excludes, e.g. `!docs/generated/**`. |
 | `spec` | `okf`, `ai-xf` | The spec to validate against. |
-| `version` | `okf`: `"0.2"`; `ai-xf`: `"0.5"` | The spec's version. Defaults to `"0.2"` for `okf` and `"0.5"` for `ai-xf`. Quote it, or YAML reads `0.10` as the number `0.1`. |
+| `version` | `okf`: `"0.2"`, `"0.3"`; `ai-xf`: `"0.5"`, `"0.6.2"` | The spec's version. Defaults to `"0.2"` for `okf` and `"0.5"` for `ai-xf`, the first versions supported, so that a rule without one keeps meaning the same thing. Quote it, or YAML reads `0.10` as the number `0.1`. |
 
 ### `spec: okf`
 
-Each file is checked on its own, against OKF 0.2:
+Each file is checked on its own, against the rule's OKF version.
 
-- **Errors**, what [§11](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md#11-conformance) makes conformance:
+#### OKF 0.3
+
+- **Errors**, what [§11.1](https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81aff55992be21507e97004286789126f88c/SPEC.md#111-bundle-conformance) makes conformance:
+  - frontmatter that doesn't parse as a YAML mapping, or that repeats a key (§4);
+  - a `log.md` with frontmatter, or a date heading that isn't `## YYYY-MM-DD` (§9).
+- **Warnings**:
+  - a markdown file without frontmatter, or without a non-empty `type`: it isn't a concept, and OKF consumers skip it (§3.2). Exclude files such as `README.md` with a `!` glob to silence this;
+  - `status` other than `draft`, `stable` or `deprecated`, and `superseded_by` without `status: deprecated` (§5.4);
+  - `generated` without `by`, `verified` entries without `by` and `at`, `sources` entries without `resource` (§5.1, §5.2), and, in an `Attested Computation`, no `runtime` or `parameters` entries without `name` and `type` (§10.2): consumers ignore such entries;
+  - actors that aren't `<scheme>:<id>`, such as `human:<id>`, `team:<id>` or `process:<id>`, or `<producer>/<version>` (§7);
+  - timestamps that aren't an RFC 3339 date-time with an offset, or a date (§5);
+  - `tags` that isn't a list or one tag (§4.1);
+  - in an `index.md`, an `okf_version` that isn't a quoted string, or that isn't `"0.3"` (§8.1);
+  - `log.md` dates that aren't newest first (§9).
+
+A null value, an empty string and an empty list count as absent, and one item as a list of one (§11.2). Any `index.md` may have frontmatter, since frontmatter makes its folder a bundle root (§2, §8.1).
+
+#### OKF 0.2
+
+- **Errors**, what [§11](https://github.com/open-knowledge-format/open-knowledge-format/blob/0b87c52c6ef999286c745e19998fdfcd03d5dbee/SPEC.md#11-conformance) makes conformance:
   - a concept document without parseable YAML frontmatter, or without a non-empty `type`;
   - an `index.md` with frontmatter other than `okf_version`;
   - a `log.md` date heading that isn't `## YYYY-MM-DD`.
@@ -71,7 +90,7 @@ Each file is checked on its own, against OKF 0.2:
 
 ### `spec: ai-xf`
 
-AI-XF validates bundles, not single files: links must resolve and `id`s be unique across a bundle. A file's bundle is the nearest folder at or above it with a `manifest.ai-xf.yaml`, and a matched file with none is an error. Each bundle is validated by the [AI-XF reference validator](vendor/ai-xf-0.5/README.md) of the rule's version, with the markdown files in it that the rule selects: exclude what isn't a concept, such as ingested originals, with a `!` glob. The run warns when the manifest's `ai-xf` declares another version than the rule's.
+AI-XF validates bundles, not single files: links must resolve and `id`s be unique across a bundle. A file's bundle is the nearest folder at or above it with a `manifest.ai-xf.yaml`, and a matched file with none is an error. Each bundle is validated by the AI-XF reference validator of the rule's version, [0.5](vendor/ai-xf-0.5/README.md) or [0.6.2](vendor/ai-xf-0.6.2/README.md), with the markdown files in it that the rule selects: exclude what isn't a concept, such as ingested originals, with a `!` glob. AI-XF 0.5 builds on OKF 0.2, and AI-XF 0.6.2 on OKF 0.3, so that a file without frontmatter or `type` fails with 0.5 but is only warned about with 0.6.2. The run warns when the manifest's `ai-xf` declares another version than the rule's; a manifest may name the minor version of a patch release, such as `"0.6"` for `"0.6.2"`.
 
 ## Pre-commit hook
 

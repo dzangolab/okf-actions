@@ -68,13 +68,25 @@ class PackageTest(unittest.TestCase):
         self.assertIn("duplicate id `a`", self.run_hook("--config", "rules.yml", "specs/a.md", expect=1))
         subprocess.run(["git", "rm", "-qf", "specs/b.md"], cwd=self.repo, check=True)
         self.assertIn("specs: AI-XF 0.5 level 1 achieved", self.run_hook("--config", "rules.yml", "specs/a.md"))
+        self.write({"rules.yml": json.dumps({"rules": [{"paths": ["specs/**"], "spec": "ai-xf", "version": "0.6.2"}]})})
+        self.assertIn("specs: AI-XF 0.6.2 level 1 achieved", self.run_hook("--config", "rules.yml", "specs/a.md"))
+
+    def test_installed_script_validates_okf_0_3(self):
+        self.write({"docs/a.md": DOCUMENT, "docs/b.md": "---\ntype: A\ntype: B\n---\n",
+                    "rules.yml": json.dumps({"rules": [{"paths": ["docs/**"], "spec": "okf", "version": "0.3"}]})})
+        self.assertIn("1 document(s) checked: 0 error(s)", self.run_hook("--config", "rules.yml", "docs/a.md"))
+        self.assertIn("docs/b.md: error: the frontmatter repeats the key `type`",
+                      self.run_hook("--config", "rules.yml", "docs/b.md", expect=1))
 
     def test_only_the_validator_is_installed(self):
         shown = subprocess.run([self.bin / "pip", "show", "--files", "okf-actions"], capture_output=True, text=True, check=True).stdout
         installed = {line.strip() for line in shown.split("Files:")[1].splitlines()}
-        self.assertLessEqual({"okf_actions_validate/okf_0_2.py", "okf_actions_validate/okf_validate.py",
+        self.assertLessEqual({"okf_actions_validate/okf_0_2.py", "okf_actions_validate/okf_0_3.py",
+                              "okf_actions_validate/okf_validate.py",
                               "okf_actions_validate/vendor/ai-xf-0.5/LICENSE",
-                              "okf_actions_validate/vendor/ai-xf-0.5/ai-xf-validate.py"}, installed)
+                              "okf_actions_validate/vendor/ai-xf-0.5/ai-xf-validate.py",
+                              "okf_actions_validate/vendor/ai-xf-0.6.2/LICENSE",
+                              "okf_actions_validate/vendor/ai-xf-0.6.2/ai-xf-validate.py"}, installed)
         for path in installed:
             self.assertNotRegex(path, r"^(approve|tests|validate)/")
             self.assertNotIn("okf_approve", path)

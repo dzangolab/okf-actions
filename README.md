@@ -1,6 +1,6 @@
 # okf-actions
 
-Provides GitHub Actions and a [pre-commit](https://pre-commit.com) hook for markdown documents that follow the [OKF specification](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) or the [AI-XF specification](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md) such as: specs and test plans, LLM wiki pages, READMEs, general documentation.
+Provides GitHub Actions and a [pre-commit](https://pre-commit.com) hook for markdown documents that follow the [OKF specification](https://github.com/open-knowledge-format/open-knowledge-format) or the [AI-XF specification](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md) such as: specs and test plans, LLM wiki pages, READMEs, general documentation.
 
 ## Github Actions
 
@@ -8,7 +8,7 @@ Provides GitHub Actions and a [pre-commit](https://pre-commit.com) hook for mark
 | --- | --- |
 | [`approve`](approve/README.md) | Marks `draft` documents `stable` when their pull request is merged, records the people responsible in `verified`, and adds an entry to the nearest `log.md`. It leaves other pages alone and never blocks a merge. |
 | [`status`](status/README.md) | Changes the status of documents, or records that you verified them, from a workflow you run by hand. |
-| [`validate`](validate/README.md) | Validates documents against the spec and version each rule names: OKF 0.2, or AI-XF 0.5 at a conformance level. |
+| [`validate`](validate/README.md) | Validates documents against the spec and version each rule names: OKF 0.2 or 0.3, or AI-XF 0.5 or 0.6.2 at a conformance level. |
 
 Each action is a folder, which callers name after the repository:
 
@@ -74,4 +74,4 @@ If `pyproject.toml` already declares the version, there is no commit, and the ta
 
 ## License
 
-[MIT](LICENSE). The vendored AI-XF reference validator keeps [its own MIT licence](validate/vendor/ai-xf-0.5/LICENSE).
+[MIT](LICENSE). The vendored AI-XF reference validators keep their own MIT licence: [0.5](validate/vendor/ai-xf-0.5/LICENSE), [0.6.2](validate/vendor/ai-xf-0.6.2/LICENSE).

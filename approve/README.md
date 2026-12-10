@@ -2,7 +2,7 @@
 
 [← okf-actions](../README.md)
 
-A GitHub Action that marks `draft` [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) documents `stable` when their pull request is merged, and records who is responsible. It works on markdown documents that follow the [OKF specification](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) or the [AI-XF specification](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md) such as: specs and test plans, LLM wiki pages, READMEs, general documentation.
+A GitHub Action that marks `draft` [OKF](https://github.com/open-knowledge-format/open-knowledge-format) documents `stable` when their pull request is merged, and records who is responsible. It works on markdown documents that follow the [OKF specification](https://github.com/open-knowledge-format/open-knowledge-format) or the [AI-XF specification](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md) such as: specs and test plans, LLM wiki pages, READMEs, general documentation.
 
 ## What this action does, and doesn't do
 

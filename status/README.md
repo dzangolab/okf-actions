@@ -2,7 +2,7 @@
 
 [← okf-actions](../README.md)
 
-A GitHub Action, run by hand, that changes the status of [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) documents or records that you verified them. It needs nothing installed: run it from the Actions tab in a browser, or with `gh`.
+A GitHub Action, run by hand, that changes the status of [OKF](https://github.com/open-knowledge-format/open-knowledge-format) documents or records that you verified them. It needs nothing installed: run it from the Actions tab in a browser, or with `gh`.
 
 Use it to:
 

@@ -16,6 +16,7 @@ the given files, and `ai-xf` rules the bundles they are in.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import okf_0_2  # noqa: E402
+import okf_0_3  # noqa: E402
 
 # The version a rule that names none is validated against. Set by hand, so that
 # adding a version doesn't change what existing rules are validated against.
@@ -37,8 +39,9 @@ VENDOR = HERE / "vendor"
 # One entry per supported version: an `okf` checker module, or an `ai-xf`
 # reference validator copied into vendor/ai-xf-<version>/.
 SPECS = {
-    "ai-xf": sorted(p.name[len("ai-xf-"):] for p in VENDOR.glob("ai-xf-*")),
-    "okf": {"0.2": okf_0_2},
+    "ai-xf": sorted((p.name[len("ai-xf-"):] for p in VENDOR.glob("ai-xf-*")),
+                    key=lambda version: tuple(int(part) for part in version.split("."))),
+    "okf": {"0.2": okf_0_2, "0.3": okf_0_3},
 }
 
 findings = []
@@ -139,12 +142,18 @@ def validate_okf(rule, documents):
 
 
 def bundle_view(bundle, documents, files, into):
-    """Link into `into` the bundle's files, leaving out the markdown files the rule doesn't select."""
+    """Put into `into` the bundle's files, leaving out the markdown files the rule doesn't select.
+
+    Hard links, or copies across file systems, not symbolic links: from AI-XF 0.6, the validator
+    skips symbolic links that lead out of the bundle (OKF 0.3 §3.2)."""
     for file in files:
         if Path(file).is_relative_to(bundle) and (not file.endswith(".md") or file in documents):
-            link = Path(into) / Path(file).relative_to(bundle)
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(Path(file).resolve())
+            target = Path(into) / Path(file).relative_to(bundle)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(file, target)
+            except OSError:
+                shutil.copyfile(file, target)
 
 
 def validate_ai_xf(rule, documents, files):
@@ -164,7 +173,8 @@ def validate_ai_xf(rule, documents, files):
         except yaml.YAMLError:
             manifest = {}  # the validator reports it
         declared = manifest.get("ai-xf")
-        if declared is not None and str(declared) != version:
+        # A manifest may name the minor version, "0.6", of a patch release, 0.6.2.
+        if declared is not None and str(declared) not in (version, ".".join(version.split(".")[:2])):
             report("warning", str(manifest_path), f"declares AI-XF {declared}, but the rule validates against {version}")
         level = rule.get("level", manifest.get("conformance", 1))
         if level not in (0, 1, 2, 3):

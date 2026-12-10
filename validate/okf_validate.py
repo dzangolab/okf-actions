@@ -30,10 +30,6 @@ sys.path.insert(0, str(HERE))
 import okf_0_2  # noqa: E402
 import okf_0_3  # noqa: E402
 
-# The version a rule that names none is validated against, with a warning. Set by
-# hand, so that adding a version doesn't change what existing rules are validated
-# against. v4 drops it: the version comes from the rule or the bundle.
-DEFAULT_VERSIONS = {"ai-xf": "0.5", "okf": "0.2"}
 IN_ACTIONS = os.environ.get("GITHUB_ACTIONS") == "true"
 MANIFEST = "manifest.ai-xf.yaml"
 VENDOR = HERE / "vendor"
@@ -89,11 +85,9 @@ def load_rules(path):
         spec = rule.get("spec")
         if spec not in SPECS:
             fail(f"{where}: `spec` must be one of {sorted(SPECS)}")
-        if "version" not in rule:
-            rule["version"] = DEFAULT_VERSIONS[spec]
-            report("warning", path, f"rules[{i}] has no `version`, so it validates against {spec} {rule['version']}: "
-                                    "set it. From v4, a rule without `version` uses the version its bundle declares, "
-                                    "and fails if the bundle declares none.")
+        # Without `version`, each bundle is validated against the version it declares.
+        if rule.get("version") is None:
+            rule["version"] = None
         else:
             named = str(rule["version"])
             rule["version"] = resolve_version(spec, named)
@@ -152,10 +146,44 @@ def in_scope(rule, selected, targets):
     return sorted(d for d in selected if d in given or bundle_of(d) in bundles)
 
 
+def okf_bundle_root(document):
+    """The nearest `index.md` at or above the document with frontmatter, which makes its folder a
+    bundle root (OKF 0.3 §2), and that frontmatter; or (None, {})."""
+    for folder in Path(document).parents:
+        index = folder / "index.md"
+        if index.is_file() and (found := okf_0_3.split(index.read_text(encoding="utf-8"))) is not None:
+            try:
+                data = yaml.safe_load(found[0])
+            except yaml.YAMLError:
+                data = None  # the index's own check reports it
+            return index, data if isinstance(data, dict) else {}
+    return None, {}
+
+
+def okf_version(rule, document):
+    """(version, error): the rule's version, else the one the document's bundle declares."""
+    if rule["version"] is not None:
+        return rule["version"], None
+    index, data = okf_bundle_root(document)
+    declared = data.get("okf_version")
+    if declared is None:
+        where = f"in {index}" if index else "in a bundle-root index.md above it"
+        return None, (f"no OKF version: the rule has no `version`, and the bundle declares none. Set `version` "
+                      f"in the rule, or `okf_version` {where} (OKF 0.3 §8.1)")
+    version = resolve_version("okf", str(declared))
+    if version is None:
+        return None, (f"{index} declares OKF {declared}, which isn't supported; supported versions: "
+                      f"{', '.join(SPECS['okf'])}. Set `version` in the rule to validate it against one of them.")
+    return version, None
+
+
 def validate_okf(rule, documents):
-    checker = SPECS["okf"][rule["version"]]
     for document in documents:
-        for severity, message in checker.check(document):
+        version, error = okf_version(rule, document)
+        if error:
+            report("error", document, error)
+            continue
+        for severity, message in SPECS["okf"][version].check(document):
             report(severity, document, message)
 
 
@@ -175,25 +203,38 @@ def bundle_view(bundle, documents, files, into):
 
 
 def validate_ai_xf(rule, documents, files):
-    version = rule["version"]
     bundles = {}
     for document in documents:
         if (bundle := bundle_of(document)) is None:
-            report("error", document, f"not in an AI-XF bundle: no {MANIFEST} in its folder or above (AI-XF {version} §10.3)")
+            report("error", document, f"not in an AI-XF bundle: no {MANIFEST} in its folder or above (AI-XF §10.3)")
         else:
             bundles.setdefault(bundle, set()).add(document)
 
-    script = VENDOR / f"ai-xf-{version}" / "ai-xf-validate.py"
     for bundle in sorted(bundles):
         manifest_path = bundle / MANIFEST
         try:
             manifest = yaml.safe_load(manifest_path.read_text()) or {}
         except yaml.YAMLError:
             manifest = {}  # the validator reports it
+        if not isinstance(manifest, dict):
+            manifest = {}
         declared = manifest.get("ai-xf")
+        version = rule["version"]
+        if version is None:
+            if declared is None:
+                report("error", str(manifest_path), "no AI-XF version: the rule has no `version`, and the manifest "
+                                                    "declares no `ai-xf`. Set one of them (AI-XF §10.3)")
+                continue
+            version = resolve_version("ai-xf", str(declared))
+            if version is None:
+                report("error", str(manifest_path), f"declares AI-XF {declared}, which isn't supported; supported "
+                                                    f"versions: {', '.join(SPECS['ai-xf'])}. Set `version` in the "
+                                                    "rule to validate it against one of them.")
+                continue
         # A manifest may name the minor version, "0.6", of a patch release, 0.6.2.
-        if declared is not None and str(declared) not in (version, ".".join(version.split(".")[:2])):
+        elif declared is not None and str(declared) not in (version, ".".join(version.split(".")[:2])):
             report("warning", str(manifest_path), f"declares AI-XF {declared}, but the rule validates against {version}")
+        script = VENDOR / f"ai-xf-{version}" / "ai-xf-validate.py"
         level = rule.get("level", manifest.get("conformance", 1))
         if level not in (0, 1, 2, 3):
             report("error", str(manifest_path), f"`conformance: {level}` must be 0, 1, 2 or 3 (AI-XF {version} §11)")

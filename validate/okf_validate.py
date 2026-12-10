@@ -30,8 +30,9 @@ sys.path.insert(0, str(HERE))
 import okf_0_2  # noqa: E402
 import okf_0_3  # noqa: E402
 
-# The version a rule that names none is validated against. Set by hand, so that
-# adding a version doesn't change what existing rules are validated against.
+# The version a rule that names none is validated against, with a warning. Set by
+# hand, so that adding a version doesn't change what existing rules are validated
+# against. v4 drops it: the version comes from the rule or the bundle.
 DEFAULT_VERSIONS = {"ai-xf": "0.5", "okf": "0.2"}
 IN_ACTIONS = os.environ.get("GITHUB_ACTIONS") == "true"
 MANIFEST = "manifest.ai-xf.yaml"
@@ -59,6 +60,16 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
+def resolve_version(spec, version):
+    """The supported version `version` names, or None: itself, or for a minor version such as "0.6"
+    the newest supported patch release of it, such as "0.6.2"."""
+    if version in SPECS[spec]:
+        return version
+    if version.count(".") != 1:
+        return None
+    return next((v for v in reversed(SPECS[spec]) if v.startswith(f"{version}.")), None)
+
+
 def load_rules(path):
     file = Path(path)
     if not file.exists():
@@ -78,10 +89,17 @@ def load_rules(path):
         spec = rule.get("spec")
         if spec not in SPECS:
             fail(f"{where}: `spec` must be one of {sorted(SPECS)}")
-        rule["version"] = str(rule.get("version", DEFAULT_VERSIONS[spec]))
-        if rule["version"] not in SPECS[spec]:
-            fail(f"{where}: {spec} {rule['version']} isn't supported; supported versions: {', '.join(SPECS[spec])}. "
-                 "Quote the version in YAML, e.g. \"0.10\", or it is read as a number.")
+        if "version" not in rule:
+            rule["version"] = DEFAULT_VERSIONS[spec]
+            report("warning", path, f"rules[{i}] has no `version`, so it validates against {spec} {rule['version']}: "
+                                    "set it. From v4, a rule without `version` uses the version its bundle declares, "
+                                    "and fails if the bundle declares none.")
+        else:
+            named = str(rule["version"])
+            rule["version"] = resolve_version(spec, named)
+            if rule["version"] is None:
+                fail(f"{where}: {spec} {named} isn't supported; supported versions: {', '.join(SPECS[spec])}. "
+                     "Quote the version in YAML, e.g. \"0.10\", or it is read as a number.")
         if "level" in rule:
             if spec != "ai-xf":
                 fail(f"{where}: `level` only applies to `spec: ai-xf`")

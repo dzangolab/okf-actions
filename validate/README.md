@@ -51,11 +51,11 @@ The first rule whose `paths` match a markdown file applies; files no rule matche
 | `level` | `0` to `3` | `ai-xf` only: the [conformance level](https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md#11-conformance-levels) to check. Defaults to the bundle manifest's `conformance`, else `1`. |
 | `paths` | Globs, `**` included | The documents the rule applies to. A glob starting with `!` excludes, e.g. `!docs/generated/**`. |
 | `spec` | `okf`, `ai-xf` | The spec to validate against. |
-| `version` | `okf`: `"0.2"`, `"0.3"`; `ai-xf`: `"0.5"`, `"0.6"` or `"0.6.2"` | The spec's version. A minor version, such as `"0.6"`, means its newest supported patch release. Quote it, or YAML reads `0.10` as the number `0.1`. Set it: without it, a rule validates against `"0.2"` for `okf` and `"0.5"` for `ai-xf`, with a warning, and from v4 against the version the bundle declares, failing if it declares none. |
+| `version` | `okf`: `"0.2"`, `"0.3"`; `ai-xf`: `"0.5"`, `"0.6"` or `"0.6.2"` | The spec's version. A minor version, such as `"0.6"`, means its newest supported patch release. Quote it, or YAML reads `0.10` as the number `0.1`. Without it, each bundle is validated against the version it declares: `okf_version` in the bundle-root `index.md`, the nearest `index.md` with frontmatter at or above the file, for `okf`, and `ai-xf` in `manifest.ai-xf.yaml` for `ai-xf`. A bundle that declares none, or one that isn't supported, fails. Until v4, a rule without `version` validated against `"0.2"` for `okf` and `"0.5"` for `ai-xf`. |
 
 ### `spec: okf`
 
-Each file is checked on its own, against the rule's OKF version.
+Each file is checked on its own, against the rule's OKF version, or the one its bundle declares.
 
 #### OKF 0.3
 
@@ -90,7 +90,7 @@ A null value, an empty string and an empty list count as absent, and one item as
 
 ### `spec: ai-xf`
 
-AI-XF validates bundles, not single files: links must resolve and `id`s be unique across a bundle. A file's bundle is the nearest folder at or above it with a `manifest.ai-xf.yaml`, and a matched file with none is an error. Each bundle is validated by the AI-XF reference validator of the rule's version, [0.5](vendor/ai-xf-0.5/README.md) or [0.6.2](vendor/ai-xf-0.6.2/README.md), with the markdown files in it that the rule selects: exclude what isn't a concept, such as ingested originals, with a `!` glob. AI-XF 0.5 builds on OKF 0.2, and AI-XF 0.6.2 on OKF 0.3, so that a file without frontmatter or `type` fails with 0.5 but is only warned about with 0.6.2. The run warns when the manifest's `ai-xf` declares another version than the rule's; a manifest may name the minor version of a patch release, such as `"0.6"` for `"0.6.2"`.
+AI-XF validates bundles, not single files: links must resolve and `id`s be unique across a bundle. A file's bundle is the nearest folder at or above it with a `manifest.ai-xf.yaml`, and a matched file with none is an error. Each bundle is validated by the AI-XF reference validator of the rule's version, or of the one its manifest declares, [0.5](vendor/ai-xf-0.5/README.md) or [0.6.2](vendor/ai-xf-0.6.2/README.md), with the markdown files in it that the rule selects: exclude what isn't a concept, such as ingested originals, with a `!` glob. AI-XF 0.5 builds on OKF 0.2, and AI-XF 0.6.2 on OKF 0.3, so that a file without frontmatter or `type` fails with 0.5 but is only warned about with 0.6.2. When the rule names a version, the run warns if the manifest's `ai-xf` declares another; a manifest may name the minor version of a patch release, such as `"0.6"` for `"0.6.2"`.
 
 ## Pre-commit hook
 
@@ -169,7 +169,7 @@ env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin git commit -
 
 ## Adding a spec version
 
-The default a rule gets without a `version`, `DEFAULT_VERSIONS` in `okf_validate.py`, doesn't follow, and goes in v4.
+A rule without a `version` picks up the new version as soon as a bundle declares it.
 
 - **OKF:** add an `okf_<major>_<minor>.py` checker with the same `check(path)` function, and register it in `SPECS` in `okf_validate.py`.
 - **AI-XF:** copy that version's reference validator, unchanged, into `vendor/ai-xf-<version>/` with its licence; the version is supported from then on.

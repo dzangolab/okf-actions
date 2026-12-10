@@ -125,25 +125,39 @@ class OkfValidateTest(unittest.TestCase):
         self.assertIn("specs: AI-XF 0.6.2 level 1 achieved", out)
         self.assertNotIn("declares AI-XF", out)
 
-    def test_okf_version_defaults_to_0_2_with_a_warning(self):
-        self.write({"docs/a.md": doc()})
-        rule = {"paths": ["docs/**"], "spec": "okf"}
-        out = self.run_action([rule])
-        self.assertIn("::warning file=.github/okf-validate.yml::rules[0] has no `version`, so it validates against okf 0.2", out)
-        self.assertIn("1 document(s) checked: 0 error(s), 1 warning(s)", out)
+    def test_okf_rule_without_version_uses_the_bundle_declaration(self):
+        self.write({"new/index.md": "---\nokf_version: \"0.3\"\n---\n", "new/sub/index.md": "# Sub\n",
+                    "new/sub/README.md": "# Read me\n",
+                    "old/index.md": "---\nokf_version: 0.2\n---\n", "old/README.md": "# Read me\n"})
+        out = self.run_action([{"paths": ["**"], "spec": "okf"}], expect=1)
+        self.assertIn("::warning file=new/sub/README.md::no YAML frontmatter, so it isn't a concept", out)
+        self.assertIn("::error file=old/README.md::no YAML frontmatter: start the file", out)
+        self.assertIn("1 error(s), 1 warning(s)", out)
 
-    def test_ai_xf_version_defaults_to_0_5_with_a_warning(self):
-        self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.4\"\nname: specs\n", "specs/a.md": doc("id: a\n")})
-        rule = {"paths": ["specs/**"], "spec": "ai-xf"}
-        out = self.run_action([okf("docs/**"), rule])
-        self.assertIn("rules[1] has no `version`, so it validates against ai-xf 0.5", out)
-        self.assertIn("From v4, a rule without `version` uses the version its bundle declares", out)
-        self.assertIn("declares AI-XF 0.4, but the rule validates against 0.5", out)
-        self.assertIn("specs: AI-XF 0.5 level 1 achieved", out)
+    def test_okf_rule_without_version_fails_when_the_bundle_declares_none(self):
+        self.write({"docs/a.md": doc(), "notes/index.md": "---\ntitle: Notes\n---\n", "notes/b.md": doc(),
+                    "old/index.md": "---\nokf_version: \"0.1\"\n---\n", "old/c.md": doc()})
+        out = self.run_action([{"paths": ["**"], "spec": "okf"}], expect=1)
+        self.assertIn("::error file=docs/a.md::no OKF version: the rule has no `version`, and the bundle declares none. "
+                      "Set `version` in the rule, or `okf_version` in a bundle-root index.md above it", out)
+        self.assertIn("::error file=notes/b.md::no OKF version", out)
+        self.assertIn("`okf_version` in notes/index.md", out)
+        self.assertIn("::error file=old/c.md::old/index.md declares OKF 0.1, which isn't supported", out)
 
-    def test_rule_with_version_has_no_warning(self):
-        self.write({"docs/a.md": doc()})
-        self.assertIn("0 warning(s)", self.run_action([okf("docs/**")]))
+    def test_ai_xf_rule_without_version_uses_the_manifest_declaration(self):
+        self.write({"new/manifest.ai-xf.yaml": "ai-xf: \"0.6\"\nname: new\n", "new/a.md": doc("id: a\n"),
+                    "old/manifest.ai-xf.yaml": "ai-xf: \"0.5\"\nname: old\n", "old/a.md": doc("id: a\n")})
+        out = self.run_action([{"paths": ["**"], "spec": "ai-xf"}])
+        self.assertIn("new: AI-XF 0.6.2 level 1 achieved", out)
+        self.assertIn("old: AI-XF 0.5 level 1 achieved", out)
+        self.assertNotIn("declares AI-XF", out)
+
+    def test_ai_xf_rule_without_version_fails_when_the_manifest_declares_none(self):
+        self.write({"none/manifest.ai-xf.yaml": "name: none\n", "none/a.md": doc("id: a\n"),
+                    "old/manifest.ai-xf.yaml": "ai-xf: \"0.4\"\nname: old\n", "old/a.md": doc("id: a\n")})
+        out = self.run_action([{"paths": ["**"], "spec": "ai-xf"}], expect=1)
+        self.assertIn("::error file=none/manifest.ai-xf.yaml::no AI-XF version: the rule has no `version`", out)
+        self.assertIn("::error file=old/manifest.ai-xf.yaml::declares AI-XF 0.4, which isn't supported", out)
 
     def test_level_is_for_ai_xf_only(self):
         self.assertIn("`level` only applies", self.run_action([{**okf("docs/**"), "level": 1}], expect=1))

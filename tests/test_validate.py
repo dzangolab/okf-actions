@@ -114,20 +114,36 @@ class OkfValidateTest(unittest.TestCase):
     def test_unsupported_version_fails(self):
         out = self.run_action([{**okf("docs/**"), "version": "0.1"}], expect=1)
         self.assertIn("okf 0.1 isn't supported; supported versions: 0.2, 0.3", out)
-        out = self.run_action([ai_xf("specs/**", version="0.6")], expect=1)
-        self.assertIn("ai-xf 0.6 isn't supported; supported versions: 0.5, 0.6.2", out)
+        out = self.run_action([ai_xf("specs/**", version="0.4")], expect=1)
+        self.assertIn("ai-xf 0.4 isn't supported; supported versions: 0.5, 0.6.2", out)
+        out = self.run_action([ai_xf("specs/**", version="0.6.1")], expect=1)
+        self.assertIn("ai-xf 0.6.1 isn't supported", out)
 
-    def test_okf_version_defaults_to_0_2(self):
+    def test_minor_version_is_its_newest_patch_release(self):
+        self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.6.2\"\nname: specs\n", "specs/a.md": doc("id: a\n")})
+        out = self.run_action([ai_xf("specs/**", version="0.6")])
+        self.assertIn("specs: AI-XF 0.6.2 level 1 achieved", out)
+        self.assertNotIn("declares AI-XF", out)
+
+    def test_okf_version_defaults_to_0_2_with_a_warning(self):
         self.write({"docs/a.md": doc()})
         rule = {"paths": ["docs/**"], "spec": "okf"}
-        self.assertIn("1 document(s) checked: 0 error(s)", self.run_action([rule]))
+        out = self.run_action([rule])
+        self.assertIn("::warning file=.github/okf-validate.yml::rules[0] has no `version`, so it validates against okf 0.2", out)
+        self.assertIn("1 document(s) checked: 0 error(s), 1 warning(s)", out)
 
-    def test_ai_xf_version_defaults_to_0_5(self):
+    def test_ai_xf_version_defaults_to_0_5_with_a_warning(self):
         self.write({"specs/manifest.ai-xf.yaml": "ai-xf: \"0.4\"\nname: specs\n", "specs/a.md": doc("id: a\n")})
         rule = {"paths": ["specs/**"], "spec": "ai-xf"}
-        out = self.run_action([rule])
+        out = self.run_action([okf("docs/**"), rule])
+        self.assertIn("rules[1] has no `version`, so it validates against ai-xf 0.5", out)
+        self.assertIn("From v4, a rule without `version` uses the version its bundle declares", out)
         self.assertIn("declares AI-XF 0.4, but the rule validates against 0.5", out)
         self.assertIn("specs: AI-XF 0.5 level 1 achieved", out)
+
+    def test_rule_with_version_has_no_warning(self):
+        self.write({"docs/a.md": doc()})
+        self.assertIn("0 warning(s)", self.run_action([okf("docs/**")]))
 
     def test_level_is_for_ai_xf_only(self):
         self.assertIn("`level` only applies", self.run_action([{**okf("docs/**"), "level": 1}], expect=1))
